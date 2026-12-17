@@ -12,6 +12,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings
 import android.view.View
+import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -22,6 +23,24 @@ import java.net.URL
 import kotlin.concurrent.thread
 
 class MainActivity : Activity() {
+    companion object {
+        @Volatile
+        var instance: MainActivity? = null
+    }
+
+    /** Jembatan JS -> Android: halaman memberi tahu judul lagu & status putar untuk notifikasi. */
+    private inner class Bridge {
+        @JavascriptInterface
+        fun nowPlaying(title: String?, playing: Boolean) {
+            KeepAliveService.update(title ?: "", playing)
+        }
+    }
+
+    /** Dipakai notifikasi untuk menjalankan perintah (next/prev/toggle) di halaman web. */
+    fun runJs(js: String) {
+        runOnUiThread { if (!destroyed) web.evaluateJavascript(js, null) }
+    }
+
     private val home = "http://127.0.0.1:8010/"
     private lateinit var web: WebView
 
@@ -32,6 +51,7 @@ class MainActivity : Activity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        instance = this
         web = WebView(this)
         web.setBackgroundColor(Color.BLACK)
         setContentView(web)
@@ -41,6 +61,7 @@ class MainActivity : Activity() {
             domStorageEnabled = true
             mediaPlaybackRequiresUserGesture = false
         }
+        web.addJavascriptInterface(Bridge(), "XMBAndroid")
         web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -177,6 +198,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         destroyed = true
+        if (instance === this) instance = null
         stopService(Intent(this, KeepAliveService::class.java))
         web.destroy()
         super.onDestroy()
